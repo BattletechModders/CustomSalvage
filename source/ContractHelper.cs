@@ -57,39 +57,48 @@ public class ContractHelper
         }
     }
 
-    private MechComponentDef CheckDefaults(MechComponentDef def)
+    private MechComponentDef CheckDefaults(MechComponentDef def, bool rollChanceForSalvage)
     {
+        SalvageChanceCustom salvageChance = null;
+        if (rollChanceForSalvage)
+        {
+            def.Is(out salvageChance);
+        }
+
         if (!def.CCFlags().NoSalvage)
         {
-            return def;
+            if (salvageChance == null || SalvageChanceHelper.RollSalvageChance(def.Description.Id, salvageChance, Contract.BattleTechGame.Simulation))
+            {
+                return def;
+            }
+
+            if (!salvageChance.DropLootableDefault)
+            {
+                return null;
+            }
+        }
+        else if (salvageChance != null)
+        {
+            if (!salvageChance.DropLootableDefault)
+            {
+                Log.Main.Warning?.Log($"{def.Description.Id}: illegal combination of no_salvage and SalvageChance with DropLootableDefault false, SalvageChance ignored");
+            }
+            else if (!SalvageChanceHelper.RollSalvageChance(def.Description.Id, salvageChance, Contract.BattleTechGame.Simulation))
+            {
+                return null;
+            }
         }
 
-        if (!def.Is<LootableDefault>(out var lootable))
-        {
-            return null;
-        }
-
-        var lootableDef = UnityGameInstance.BattleTechGame.DataManager.GetMechComponentDef(def.ComponentType, lootable.ItemID);
-        if (lootableDef == null)
-        {
-            return null;
-        }
-
-        if (lootableDef.CCFlags().NoSalvage)
-        {
-            return null;
-        }
-        return lootableDef;
+        return SalvageChanceHelper.GetLootableDefault(def);
     }
 
     public static bool isSalvagable(MechComponentDef def)
     {
-        if (def.CCFlags().NoSalvage == false) { return true; }
-        if (def.Is<LootableDefault>(out var lootable) == false) { return false; }
-        var lootableDef = UnityGameInstance.BattleTechGame.DataManager.GetMechComponentDef(def.ComponentType, lootable.ItemID);
-        if (lootableDef == null) { return false; }
-        if (lootableDef.CCFlags().NoSalvage) { return false; }
-        return true;
+        if (!def.CCFlags().NoSalvage)
+        {
+            return true;
+        }
+        return SalvageChanceHelper.GetLootableDefault(def) != null;
     }
 
     public void AddComponentToFinalSalvage(MechComponentDef def)
@@ -102,7 +111,7 @@ public class ContractHelper
                 return;
             }
 
-            def = CheckDefaults(def);
+            def = CheckDefaults(def, false);
             if (def == null)
             {
                 return;
@@ -135,7 +144,7 @@ public class ContractHelper
 
             var sc = Contract.BattleTechGame.Simulation.Constants;
 
-            var replace = CheckDefaults(def);
+            var replace = CheckDefaults(def, true);
 
             if (replace == null)
             {
